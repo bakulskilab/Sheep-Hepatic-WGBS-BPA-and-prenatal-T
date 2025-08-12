@@ -1,0 +1,1786 @@
+---
+title: "Sheep WGBS"
+format: html
+editor: source
+---
+
+# Libraries and Data
+```{r}
+library(qs)
+library(bsseq)
+library(GenomicRanges)
+library(data.table)
+library(dplyr)
+library(BiocParallel)
+library(dmrseq)
+library(DMRichR)
+library(methylSig)
+
+load("/nfs/turbo/bakulski1/People/johndou/WGBS_Liver_BPA_Testosterone/05-qc_summary/rdata/all_samples_bsseq.rda")
+```
+
+
+
+# Smooth
+submit as separate batch scripts
+```{r}
+library(bsseq)
+library(GenomicRanges)
+library(data.table)
+library(dplyr)
+library(BiocParallel)
+library(dmrseq)
+library(DMRichR)
+
+load("/nfs/turbo/bakulski1/People/johndou/WGBS_Liver_BPA_Testosterone/05-qc_summary/rdata/all_samples_bsseq.rda")
+
+bsseq_sheep  <- chrSelectBSseq(cov_meth, seqnames = c("NC_001941.1", "NC_056054.1", "NC_056055.1", "NC_056056.1",
+                                                      "NC_056057.1", "NC_056058.1", "NC_056059.1", "NC_056060.1",
+                                                      "NC_056061.1", "NC_056062.1", "NC_056063.1", "NC_056064.1",
+                                                      "NC_056065.1", "NC_056066.1", "NC_056067.1", "NC_056068.1",
+                                                      "NC_056069.1", "NC_056070.1", "NC_056071.1", "NC_056072.1",
+                                                      "NC_056073.1", "NC_056074.1", "NC_056075.1", "NC_056076.1",
+                                                      "NC_056077.1", "NC_056078.1", "NC_056079.1", "NC_056080.1"
+))
+bsseq_sheep  <- sort(bsseq_sheep)
+
+rm(cov_meth)
+
+#smoothing
+subset <- bsseq_sheep[,1:3]
+# subset <- bsseq_sheep[,4:6]
+# subset <- bsseq_sheep[,7:9]
+# subset <- bsseq_sheep[,10:12]
+# subset <- bsseq_sheep[,13:15]
+# subset <- bsseq_sheep[,16:18]
+rm(bsseq_sheep)
+
+BS.sheep.fit <- BSmooth(subset, 
+                        BPPARAM = MulticoreParam(workers = 4),
+                        verbose = TRUE)
+saveRDS(BS.sheep.fit, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/bss_smooth_Jan2024_p1.RDS")
+
+p1 <- readRDS("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/bss_smooth_Jan2024_p1.RDS")
+p2 <- readRDS("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/bss_smooth_Jan2024_p2.RDS")
+p3 <- readRDS("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/bss_smooth_Jan2024_p3.RDS")
+p4 <- readRDS("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/bss_smooth_Jan2024_p4.RDS")
+p5 <- readRDS("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/bss_smooth_Jan2024_p5.RDS")
+p6 <- readRDS("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/bss_smooth_Jan2024_p6.RDS")
+
+merge <- bsseq::combine(p1,p2)
+merge <- bsseq::combine(merge, p3)
+merge <- bsseq::combine(merge, p4)
+merge <- bsseq::combine(merge, p5)
+merge <- bsseq::combine(merge, p6)
+
+rm(p1,p2,p3,p4,p5,p6)
+
+saveRDS(merge, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/bss_smooth_Jan2024.RDS")
+```
+
+
+
+# Coverage Filter
+```{r}
+### load
+load("/nfs/turbo/bakulski1/People/johndou/WGBS_Liver_BPA_Testosterone/05-qc_summary/rdata/all_samples_bsseq.rda")
+bsseq_sheep  <- chrSelectBSseq(cov_meth, seqnames = c("NC_001941.1", "NC_056054.1", "NC_056055.1", "NC_056056.1",
+                                                      "NC_056057.1", "NC_056058.1", "NC_056059.1", "NC_056060.1",
+                                                      "NC_056061.1", "NC_056062.1", "NC_056063.1", "NC_056064.1",
+                                                      "NC_056065.1", "NC_056066.1", "NC_056067.1", "NC_056068.1",
+                                                      "NC_056069.1", "NC_056070.1", "NC_056071.1", "NC_056072.1",
+                                                      "NC_056073.1", "NC_056074.1", "NC_056075.1", "NC_056076.1",
+                                                      "NC_056077.1", "NC_056078.1", "NC_056079.1", "NC_056080.1"
+))
+bsseq_sheep  <- sort(bsseq_sheep)
+
+### filter pre-T
+bs_sheep <- bsseq_sheep[,bsseq_sheep$type %in% c("Control-T","Pre-T")]
+
+cov <- getCoverage(bs_sheep)
+keepLoci.ex <- which(rowSums(cov>= 10) >= 10)
+length(keepLoci.ex)
+bs_sheep_preT <- bs_sheep[keepLoci.ex,]
+
+rm(cov, keepLoci.ex)
+
+### filter BPA
+bs_sheep <- bsseq_sheep[,bsseq_sheep$type %in% c("Control-BPA","BPA")]
+
+cov <- getCoverage(bs_sheep)
+keepLoci.ex <- which(rowSums(cov>= 10) >= 8)
+length(keepLoci.ex)
+bs_sheep_bpa <- bs_sheep[keepLoci.ex,]
+
+rm(cov, keepLoci.ex)
+
+### save
+qsave(bs_sheep_preT, file=("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Dataset/preT_filtered.qs"))
+qsave(bs_sheep_bpa, file=("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Dataset/bpa_filtered.qs"))
+
+nrow(bsseq_sheep) #27790974
+nrow(bs_sheep_preT) #22056352
+nrow(bs_sheep_bpa) #22453820
+```
+
+
+
+# Table 1
+```{r}
+library(openxlsx)
+library(dplyr)
+library(data.table)
+
+qc_stat <- read.xlsx("/nfs/turbo/bakulski1/People/johndou/WGBS_Liver_BPA_Testosterone/05-qc_summary/qc_stats.xlsx")
+pd <- fread("/nfs/turbo/bakulski1/People/johndou/WGBS_Liver_BPA_Testosterone/samplesheet_analysis_20220330.txt")
+
+pd.qc <- merge(pd, qc_stat, by='sample') 
+colnames(pd.qc)[5] <- "treatment"
+pd.qc$treatment <- factor(pd.qc$treatment, levels=c("Control - T", "Pre-T","Control - BPA", "BPA"))
+
+tab1 <- pd.qc %>% group_by(treatment) %>%
+  summarise(N=n(),
+            Reads=mean(n_raw_reads),
+            CpG_Cov_Pre_Filter=mean(cpg_coverage))
+
+write.xlsx(tab1, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Table1.xlsx")
+
+tab1_expansionDLC <- pd.qc[,c('sample','treatment','n_raw_reads','pc_dup_reads','cpg_coverage')]
+tab1_expansionDLC <- tab1_expansionDLC[order(tab1_expansionDLC$treatment),]
+write.xlsx(tab1_expansionDLC, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Table1_exp.xlsx")
+
+### post filter CpG coverage
+tab1 <- read.xlsx("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Table1.xlsx")
+
+bs_sheep_preT <- qread("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Dataset/preT_filtered.qs")
+bs_sheep_bpa <- qread("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Dataset/bpa_filtered.qs")
+
+cov.preT <- getCoverage(bs_sheep_preT)
+cov.bpa <- getCoverage(bs_sheep_bpa)
+
+tab1$CpG_Cov_Post_Filter <- c(
+  mean(cov.bpa[,bs_sheep_bpa$type=='Control-BPA']),
+  mean(cov.bpa[,bs_sheep_bpa$type=='BPA']),
+  mean(cov.preT[,bs_sheep_preT$type=='Control-T']),
+  mean(cov.preT[,bs_sheep_preT$type=='Pre-T'])
+)
+write.xlsx(tab1, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Table1.xlsx")
+
+rm(bs_sheep_bpa, bs_sheep_preT)
+
+
+
+tab1_expansionDLC <- read.xlsx("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Table1_exp.xlsx")
+
+covpreT_filter <- colMeans(cov.preT)
+covBPA_filter <- colMeans(cov.bpa)
+cov_filter <- c(covpreT_filter, covBPA_filter)
+
+tab1_expansionDLC$cpg_coverage_post_filter <- cov_filter[tab1_expansionDLC$sample]
+write.xlsx(tab1_expansionDLC, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Table1_exp.xlsx")
+
+```
+
+
+# PCA plots
+```{r}
+# bs_sheep <- readRDS("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/bss_smooth_Jan2024.RDS")
+load("/nfs/turbo/bakulski1/People/johndou/WGBS_Liver_BPA_Testosterone/05-qc_summary/rdata/all_samples_bsseq.rda")
+
+bsseq_sheep  <- chrSelectBSseq(cov_meth, seqnames = c("NC_001941.1", "NC_056054.1", "NC_056055.1", "NC_056056.1",
+                                                      "NC_056057.1", "NC_056058.1", "NC_056059.1", "NC_056060.1",
+                                                      "NC_056061.1", "NC_056062.1", "NC_056063.1", "NC_056064.1",
+                                                      "NC_056065.1", "NC_056066.1", "NC_056067.1", "NC_056068.1",
+                                                      "NC_056069.1", "NC_056070.1", "NC_056071.1", "NC_056072.1",
+                                                      "NC_056073.1", "NC_056074.1", "NC_056075.1", "NC_056076.1",
+                                                      "NC_056077.1", "NC_056078.1", "NC_056079.1", "NC_056080.1"
+))
+bsseq_sheep  <- sort(bsseq_sheep)
+
+trans <- read.csv("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Annotation/chr_translate.txt")
+bsseq_sheep@rowRanges <- GRanges(Rle(trans[match(seqnames(bsseq_sheep) %>% as.vector, trans$RefSeq.Accn), "Name"]), ranges(bsseq_sheep@rowRanges, use.mcols=TRUE), strand=strand(bsseq_sheep@rowRanges))
+
+
+cov <- getCoverage(bsseq_sheep)
+keepLoci.ex <- which(rowSums(cov>= 10) >= 18)
+length(keepLoci.ex)
+
+bs_sheep <- bsseq_sheep[keepLoci.ex,]
+
+mat <- getMeth(bs_sheep, type="raw")
+
+rm(cov_meth, bsseq_sheep)
+
+## Control PCA
+pca.control <- mat[,pData(bs_sheep)$type %in% c("Control-T","Control-BPA")] %>%
+               PCAtools::pca(scale = TRUE,
+                    metadata = pData(bs_sheep[,pData(bs_sheep)$type %in% c("Control-T","Control-BPA")]),
+                    removeVar = 0.9)
+## preT PCA
+pca.preT <- mat[,pData(bs_sheep)$type %in% c("Pre-T","Control-T")] %>%
+               PCAtools::pca(scale = TRUE,
+                    metadata = pData(bs_sheep[,pData(bs_sheep)$type %in% c("Pre-T","Control-T")]),
+                    removeVar = 0.9)
+## BPA PCA
+pca.BPA <- mat[,pData(bs_sheep)$type %in% c("BPA","Control-BPA")] %>%
+               PCAtools::pca(scale = TRUE,
+                    metadata = pData(bs_sheep[,pData(bs_sheep)$type %in% c("BPA","Control-BPA")]),
+                    removeVar = 0.9)
+
+library(qs)
+pca.object <- list(control=pca.control, preT=pca.preT, bpa=pca.BPA)
+qsave(pca.object, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Dataset/PCA_R_objects.qs")
+
+write.csv(pca.control$rotated, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Dataset/control_PCA.csv", quote=F)
+write.csv(pca.preT$rotated, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Dataset/preT_PCA.csv", quote=F)
+write.csv(pca.BPA$rotated, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Dataset/BPA_PCA.csv", quote=F)
+
+
+pdf("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/PCA.pdf")
+  testCovariate = "type"
+  mat %>%
+      PCAtools::pca(scale = TRUE,
+                    metadata = pData(bs_sheep),
+                    removeVar = 0.1) %>% 
+      PCAtools::biplot(colby = testCovariate,
+                       colkey = DMRichR::gg_color_hue(4) %>%
+                         setNames(bs_sheep %>%
+                                    pData() %>%
+                                    as.data.frame() %>%
+                                    purrr::pluck(testCovariate) %>%
+                                    unique() %>%
+                                    sort() %>%
+                                    rev()),
+                       pointSize = 6,
+                       labSize = 4,
+                       legendPosition = 'top',
+                       legendLabSize = 16,
+                       legendIconSize = 8.0)
+  
+  mat[,pData(bs_sheep)$type %in% c("BPA","Control-BPA")] %>%
+      PCAtools::pca(scale = TRUE,
+                    metadata = pData(bs_sheep[,pData(bs_sheep)$type %in% c("BPA","Control-BPA")]),
+                    removeVar = 0.1) %>% 
+      PCAtools::biplot(colby = testCovariate,
+                       colkey = DMRichR::gg_color_hue(4) %>%
+                         setNames(bs_sheep[,pData(bs_sheep)$type %in% c("BPA","Control-BPA")] %>%
+                                    pData() %>%
+                                    as.data.frame() %>%
+                                    purrr::pluck(testCovariate) %>%
+                                    unique() %>%
+                                    sort() %>%
+                                    rev()),
+                       pointSize = 6,
+                       labSize = 4,
+                       legendPosition = 'top',
+                       legendLabSize = 16,
+                       legendIconSize = 8.0)
+  
+  mat[,pData(bs_sheep)$type %in% c("Pre-T","Control-T")] %>%
+      PCAtools::pca(scale = TRUE,
+                    metadata = pData(bs_sheep[,pData(bs_sheep)$type %in% c("Pre-T","Control-T")]),
+                    removeVar = 0.1) %>% 
+      PCAtools::biplot(colby = testCovariate,
+                       colkey = DMRichR::gg_color_hue(4) %>%
+                         setNames(bs_sheep[,pData(bs_sheep)$type %in% c("Pre-T","Control-T")] %>%
+                                    pData() %>%
+                                    as.data.frame() %>%
+                                    purrr::pluck(testCovariate) %>%
+                                    unique() %>%
+                                    sort() %>%
+                                    rev()),
+                       pointSize = 6,
+                       labSize = 4,
+                       legendPosition = 'top',
+                       legendLabSize = 16,
+                       legendIconSize = 8.0)
+  
+dev.off()
+
+```
+
+
+# Create sheep annotation object
+```{r}
+library(GenomicRanges)
+library(TxDb.Mmusculus.UCSC.mm10.knownGene)
+library(annotatr)
+library(dmrseq)
+library(data.table)
+
+## see example of what I need
+
+mm10 <- getAnnot("mm10")
+head(mm10)
+
+# $Exons
+# GRanges object with 518856 ranges and 5 metadata columns:
+#                  seqnames          ranges strand |          id
+#                     <Rle>       <IRanges>  <Rle> | <character>
+#        [1]           chr1 4807914-4807982      + |       CDS:1
+#        [2]           chr1 4808455-4808486      + |       CDS:2
+#        [3]           chr1 4828584-4828649      + |       CDS:3
+#        [4]           chr1 4830268-4830315      + |       CDS:4
+#        [5]           chr1 4832311-4832381      + |       CDS:5
+#        ...            ...             ...    ... .         ...
+#   [518852] chrUn_JH584304     56986-57151      - |  CDS:528257
+#   [518853] chrUn_JH584304     55480-55701      - |  CDS:528258
+#   [518854] chrUn_JH584304     58564-58616      - |  CDS:528259
+#   [518855] chrUn_JH584304     56986-57151      - |  CDS:528260
+#   [518856] chrUn_JH584304     55480-55701      - |  CDS:528261
+#                           tx_id     gene_id      symbol           type
+#                     <character> <character> <character>    <character>
+#        [1] ENSMUST00000134384.7       18777      Lypla1 mm10_genes_cds
+#        [2] ENSMUST00000134384.7       18777      Lypla1 mm10_genes_cds
+#        [3] ENSMUST00000134384.7       18777      Lypla1 mm10_genes_cds
+#        [4] ENSMUST00000134384.7       18777      Lypla1 mm10_genes_cds
+#        [5] ENSMUST00000134384.7       18777      Lypla1 mm10_genes_cds
+#        ...                  ...         ...         ...            ...
+#   [518852] ENSMUST00000179505.7       66776    Pisd-ps3 mm10_genes_cds
+#   [518853] ENSMUST00000179505.7       66776    Pisd-ps3 mm10_genes_cds
+#   [518854] ENSMUST00000178343.1       66776    Pisd-ps3 mm10_genes_cds
+#   [518855] ENSMUST00000178343.1       66776    Pisd-ps3 mm10_genes_cds
+#   [518856] ENSMUST00000178343.1       66776    Pisd-ps3 mm10_genes_cds
+
+## blank CpGs
+opts=c('id','type')   
+tp=list(character(),character())   
+blankGranges<-function(opts,tp){
+    names(tp)=opts
+    df=do.call(data.frame,tp)
+    gr=GRanges(c(seqnames=NULL,ranges=NULL,strand=NULL)) 
+    mcols(gr)=df
+    gr
+  }
+CpGs <- blankGranges(opts,tp)
+
+## create sheep version
+oar_genes2 <- fread("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Annotation/ars_ramb_2_genes.tsv", header=T)
+
+oar_annotation2 <- makeGRangesFromDataFrame(
+  data.frame(seqnames = oar_genes2$Accession,
+             start = oar_genes2$Begin,
+             end = oar_genes2$End,
+             strand = ifelse(oar_genes2$Orientation=="Plus", "+", "-"),
+             gene_id = oar_genes2$'Gene ID', 
+             symbol = oar_genes2$Symbol),
+  keep.extra.columns = T
+)
+
+oar2 <- GRangesList(CpGs=CpGs, Exons=oar_annotation2, compress=F)
+saveRDS(oar2, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Annotation/oar2.RDS")
+
+
+oar_genes3 <- fread("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Annotation/ars_ramb_3_genes.tsv", header=T)
+
+oar_annotation3 <- makeGRangesFromDataFrame(
+  data.frame(seqnames = oar_genes3$Accession,
+             start = oar_genes3$Begin,
+             end = oar_genes3$End,
+             strand = ifelse(oar_genes3$Orientation=="Plus", "+", "-"),
+             gene_id = oar_genes3$'Gene ID', 
+             symbol = oar_genes3$Symbol),
+  keep.extra.columns = T
+)
+
+oar3 <- GRangesList(CpGs=CpGs, Exons=oar_annotation3, compress=F)
+saveRDS(oar3, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Annotation/oar3.RDS")
+
+```
+# table to translate seqnames to chromosome num
+```{r}
+library(data.table)
+library(dplyr)
+
+tab <- fread("G:/My Drive/Sheep WGBS/GCF_016772045.1_ARS-UI_Ramb_v2.0_assembly_report.txt")
+tab$Name <- case_when(
+  tab$'Assigned-Molecule-Location/Type'=="Chromosome" ~ paste0('chr',tab$`Assigned-Molecule`),
+  TRUE ~ tab$`Sequence-Name`     
+)
+tab <- tab[,c("RefSeq-Accn","Name")]
+write.csv(tab, file="G:/My Drive/Sheep WGBS/chr_translate.txt", row.names=F, quote=F)
+```
+
+
+# Global
+
+## Pre-T
+```{r}
+### load
+load("/nfs/turbo/bakulski1/People/johndou/WGBS_Liver_BPA_Testosterone/05-qc_summary/rdata/all_samples_bsseq.rda")
+
+bsseq_sheep  <- chrSelectBSseq(cov_meth, seqnames = c("NC_001941.1", "NC_056054.1", "NC_056055.1", "NC_056056.1",
+                                                      "NC_056057.1", "NC_056058.1", "NC_056059.1", "NC_056060.1",
+                                                      "NC_056061.1", "NC_056062.1", "NC_056063.1", "NC_056064.1",
+                                                      "NC_056065.1", "NC_056066.1", "NC_056067.1", "NC_056068.1",
+                                                      "NC_056069.1", "NC_056070.1", "NC_056071.1", "NC_056072.1",
+                                                      "NC_056073.1", "NC_056074.1", "NC_056075.1", "NC_056076.1",
+                                                      "NC_056077.1", "NC_056078.1", "NC_056079.1", "NC_056080.1"
+))
+bsseq_sheep  <- sort(bsseq_sheep)
+
+
+### filter
+bs_sheep <- bsseq_sheep[,bsseq_sheep$type %in% c("Control-T","Pre-T")]
+
+cov <- getCoverage(bs_sheep)
+keepLoci.ex <- which(rowSums(cov>= 2) >= 10)
+length(keepLoci.ex)
+
+bs_sheep <- bs_sheep[keepLoci.ex,]
+
+rm(cov, keepLoci.ex, bsseq_sheep)
+
+
+### get global DNAm
+prop.mat <- getCoverage(bs_sheep, type = "M") / 
+            getCoverage(bs_sheep, type = "Cov")
+global.preT <- colMeans(prop.mat)
+t.test(global.preT ~ bs_sheep$type, alternative='greater', var.equal=T)
+```
+
+
+## BPA
+```{r}
+### load
+load("/nfs/turbo/bakulski1/People/johndou/WGBS_Liver_BPA_Testosterone/05-qc_summary/rdata/all_samples_bsseq.rda")
+
+bsseq_sheep  <- chrSelectBSseq(cov_meth, seqnames = c("NC_001941.1", "NC_056054.1", "NC_056055.1", "NC_056056.1",
+                                                      "NC_056057.1", "NC_056058.1", "NC_056059.1", "NC_056060.1",
+                                                      "NC_056061.1", "NC_056062.1", "NC_056063.1", "NC_056064.1",
+                                                      "NC_056065.1", "NC_056066.1", "NC_056067.1", "NC_056068.1",
+                                                      "NC_056069.1", "NC_056070.1", "NC_056071.1", "NC_056072.1",
+                                                      "NC_056073.1", "NC_056074.1", "NC_056075.1", "NC_056076.1",
+                                                      "NC_056077.1", "NC_056078.1", "NC_056079.1", "NC_056080.1"
+))
+bsseq_sheep  <- sort(bsseq_sheep)
+
+
+### filter
+bs_sheep <- bsseq_sheep[,bsseq_sheep$type %in% c("Control-BPA","BPA")]
+
+cov <- getCoverage(bs_sheep)
+keepLoci.ex <- which(rowSums(cov>= 2) >= 8)
+length(keepLoci.ex)
+
+bs_sheep <- bs_sheep[keepLoci.ex,]
+
+rm(cov, keepLoci.ex, bsseq_sheep)
+
+
+### get global DNAm
+prop.mat <- getCoverage(bs_sheep, type = "M") / 
+            getCoverage(bs_sheep, type = "Cov")
+global.BPA <- colMeans(prop.mat)
+t.test(global.BPA ~ bs_sheep$type)
+```
+
+
+# DMRs
+
+## Pre-T
+```{r}
+### load
+load("/nfs/turbo/bakulski1/People/johndou/WGBS_Liver_BPA_Testosterone/05-qc_summary/rdata/all_samples_bsseq.rda")
+
+bsseq_sheep  <- chrSelectBSseq(cov_meth, seqnames = c("NC_001941.1", "NC_056054.1", "NC_056055.1", "NC_056056.1",
+                                                      "NC_056057.1", "NC_056058.1", "NC_056059.1", "NC_056060.1",
+                                                      "NC_056061.1", "NC_056062.1", "NC_056063.1", "NC_056064.1",
+                                                      "NC_056065.1", "NC_056066.1", "NC_056067.1", "NC_056068.1",
+                                                      "NC_056069.1", "NC_056070.1", "NC_056071.1", "NC_056072.1",
+                                                      "NC_056073.1", "NC_056074.1", "NC_056075.1", "NC_056076.1",
+                                                      "NC_056077.1", "NC_056078.1", "NC_056079.1", "NC_056080.1"
+))
+bsseq_sheep  <- sort(bsseq_sheep)
+
+
+### filter
+bs_sheep <- bsseq_sheep[,bsseq_sheep$type %in% c("Control-T","Pre-T")]
+
+cov <- getCoverage(bs_sheep)
+keepLoci.ex <- which(rowSums(cov>= 2) >= 10)
+length(keepLoci.ex)
+
+bs_sheep <- bs_sheep[keepLoci.ex,]
+
+rm(cov, keepLoci.ex, bsseq_sheep)
+
+
+### test
+bs_sheep$type <- factor(bs_sheep$type, levels=c("Control-T","Pre-T"))
+regions_preT <- dmrseq(bs=bs_sheep,
+                  testCovariate="type",
+                  BPPARAM = MulticoreParam(workers = 4))
+saveRDS(regions_preT, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/DMR/dmrseq_preT.RDS")
+
+```
+
+## BPA
+```{r}
+library(bsseq)
+library(GenomicRanges)
+library(data.table)
+library(dplyr)
+library(BiocParallel)
+library(dmrseq)
+library(DMRichR)
+library(methylSig)
+
+
+### load
+load("/nfs/turbo/bakulski1/People/johndou/WGBS_Liver_BPA_Testosterone/05-qc_summary/rdata/all_samples_bsseq.rda")
+
+bsseq_sheep  <- chrSelectBSseq(cov_meth, seqnames = c("NC_001941.1", "NC_056054.1", "NC_056055.1", "NC_056056.1",
+                                                      "NC_056057.1", "NC_056058.1", "NC_056059.1", "NC_056060.1",
+                                                      "NC_056061.1", "NC_056062.1", "NC_056063.1", "NC_056064.1",
+                                                      "NC_056065.1", "NC_056066.1", "NC_056067.1", "NC_056068.1",
+                                                      "NC_056069.1", "NC_056070.1", "NC_056071.1", "NC_056072.1",
+                                                      "NC_056073.1", "NC_056074.1", "NC_056075.1", "NC_056076.1",
+                                                      "NC_056077.1", "NC_056078.1", "NC_056079.1", "NC_056080.1"
+))
+bsseq_sheep  <- sort(bsseq_sheep)
+
+
+### filter
+bs_sheep <- bsseq_sheep[,bsseq_sheep$type %in% c("Control-BPA","BPA")]
+
+cov <- getCoverage(bs_sheep)
+keepLoci.ex <- which(rowSums(cov>= 10) >= 8)
+length(keepLoci.ex)
+
+bs_sheep <- bs_sheep[keepLoci.ex,]
+
+rm(cov, keepLoci.ex, bsseq_sheep)
+
+
+### test
+bs_sheep$type <- factor(bs_sheep$type, levels=c("Control-BPA","BPA"))
+regions_BPA <- dmrseq(bs=bs_sheep,
+                       testCovariate="type",
+                       BPPARAM = MulticoreParam(workers = 4))
+saveRDS(regions_BPA, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/DMR/dmrseq_BPA.RDS")
+```
+
+## Controls
+```{r}
+library(bsseq)
+library(GenomicRanges)
+library(data.table)
+library(dplyr)
+library(BiocParallel)
+library(dmrseq)
+library(DMRichR)
+library(methylSig)
+
+
+### load
+load("/nfs/turbo/bakulski1/People/johndou/WGBS_Liver_BPA_Testosterone/05-qc_summary/rdata/all_samples_bsseq.rda")
+
+bsseq_sheep  <- chrSelectBSseq(cov_meth, seqnames = c("NC_001941.1", "NC_056054.1", "NC_056055.1", "NC_056056.1",
+                                                      "NC_056057.1", "NC_056058.1", "NC_056059.1", "NC_056060.1",
+                                                      "NC_056061.1", "NC_056062.1", "NC_056063.1", "NC_056064.1",
+                                                      "NC_056065.1", "NC_056066.1", "NC_056067.1", "NC_056068.1",
+                                                      "NC_056069.1", "NC_056070.1", "NC_056071.1", "NC_056072.1",
+                                                      "NC_056073.1", "NC_056074.1", "NC_056075.1", "NC_056076.1",
+                                                      "NC_056077.1", "NC_056078.1", "NC_056079.1", "NC_056080.1"
+))
+bsseq_sheep  <- sort(bsseq_sheep)
+
+
+### filter
+bs_sheep <- bsseq_sheep[,bsseq_sheep$type %in% c("Control-BPA","Control-T")]
+
+cov <- getCoverage(bs_sheep)
+keepLoci.ex <- which(rowSums(cov>= 10) >= 9)
+length(keepLoci.ex)
+
+bs_sheep <- bs_sheep[keepLoci.ex,]
+
+rm(cov, keepLoci.ex, bsseq_sheep)
+
+
+### test
+bs_sheep$type <- factor(bs_sheep$type, levels=c("Control-BPA","Control-T"))
+regions_BPA <- dmrseq(bs=bs_sheep,
+                       testCovariate="type",
+                       BPPARAM = MulticoreParam(workers = 4))
+saveRDS(regions_BPA, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/DMR/dmrseq_control.RDS")
+```
+
+
+## plots
+
+### editing of dmrseq code to modify annotation plotting
+```{r}
+library(RColorBrewer)
+
+plotDMRs2 <- function(BSseq, regions = NULL, testCovariate = NULL, 
+    extend = (end(regions) - start(regions) + 1)/2, main = "", 
+    addRegions = regions, annoTrack = NULL, col = NULL, 
+    lty = NULL, lwd = NULL, label = NULL, mainWithWidth = TRUE, 
+    regionCol = .alpha("#C77CFF", 
+        0.2), addTicks = TRUE, addPoints = TRUE, pointsMinCov = 1, 
+    highlightMain = FALSE, 
+    qval = TRUE, stat = TRUE, verbose = TRUE, includeYlab = TRUE, 
+    compareTrack = NULL, 
+    labelCols = NULL, horizLegend = FALSE,
+    addLines = TRUE, linesMinCov = 1) {
+    # adapted from plotManyRegions from bsseq plot to take 
+    # in a vector of qval values
+    # (1 per region in regions argument) to be displayed in
+    # the plot title.  set
+    # addPoints = TRUE to plot individual points sized by coverage
+    # and one smooth
+    # (loess) line per sample instead of a uniform-sized verbatim 
+    # line going through
+    # each observation
+    if (!addLines && !addPoints)
+      stop("At least one of addLines or addPoints must be true")
+    if (verbose) 
+        message("[plotDMRs] Plotting ", nrow(regions), " DMRs")
+    if (!is.null(regions)) {
+        if (is(regions, "data.frame")){
+            gr <- data.frame2GRanges(regions, keepColumns = FALSE)
+        }else{ 
+          gr <- regions
+        }
+        if (!is(gr, "GRanges")) 
+            stop("'regions' needs to be either a 'data.frame' ",
+                        " or a 'GRanges' ")
+    } else {
+        gr <- granges(BSseq)
+    }
+    gr <- resize(gr, width = 2 * extend + width(gr), fix = "center")
+    BSseq <- subsetByOverlaps(BSseq, gr)
+    
+    if (!is.null(annoTrack) && !is.null(compareTrack)) 
+        stop("Choose either annoTrack or compareTrack; can't plot both")
+    
+    if (length(start(BSseq)) == 0) 
+        stop("No overlap between BSseq data and regions")
+    if (!is.null(main) && length(main) != length(gr)) 
+        main <- rep(main, length = length(gr))
+    
+    if (length(extend) == 1) {
+        extend <- rep(extend, length(gr))
+    }
+    
+    if (!is.null(testCovariate)) {
+      coeff <- seq(2, (1 + length(testCovariate)))
+      testCov <- as.character(pData(BSseq)[, testCovariate])
+      if (length(unique(testCov)) > 2 && !is.numeric(testCov) && length(coeff) == 1)
+        coeff <- seq(coeff, coeff + length(unique(as.character(testCov))) - 2 )
+      
+      design <- model.matrix(~testCov)
+        
+        if (is.null(col) && !("col" %in% names(pData(BSseq)))) {
+            cov.unique <- unique(design[, coeff, drop = FALSE])
+            ncol <- nrow(cov.unique) 
+            
+            colors <- gg_color_hue(ncol)
+            if (ncol == 2) {
+                colors <- c("mediumblue", "deeppink1")
+            }
+            colors <- cbind(cov.unique, 
+                            colors[rank(as.numeric(rowSums(cov.unique)), 
+                                        ties.method = "first")])
+            colmat <- colors[, -ncol(colors), drop = FALSE]
+            colmat <- apply(colmat, 2, as.numeric)
+            z <- colors[,ncol(colors)][
+                         match(data.frame(t(design[, coeff, drop = FALSE])), 
+                               data.frame(t(colmat)))]
+            
+            pData(BSseq)$col <- as.character(z)
+        }
+        
+        if (is.null(label)  && !("label" %in% names(pData(BSseq))))  {
+            pData(BSseq)$label <- paste0(pData(BSseq)[, testCovariate])
+        }
+    }
+    
+    if (!is.null(label) || "label" %in% names(pData(BSseq))) {
+        if(!is.null(label)){
+          labs <- label
+        }else{
+          labs <- pData(BSseq)[["label"]]
+        }
+        if(horizLegend){
+          wiggle <- max(nchar(labs)) * 0.4
+        }else{
+          wiggle <- length(unique(labs)) * 0.9
+        }
+        opar <- par(mar = c(0, 4.1, 0, wiggle), 
+                    oma = c(0, 0, 2.5, 1))
+    } else {
+        opar <- par(mar = c(0, 4.1, 0, 0), oma = c(0, 0, 2.5, 1))
+    }
+    on.exit(par(opar))
+    
+    for (ii in seq(along = gr)) {
+        if (verbose && ii%%100 == 0) {
+            cat(sprintf("..... Plotting region %d (out of %d)\n", ii, 
+                        nrow(regions)))
+        }
+        
+        .plotSingleDMR2(BSseq = BSseq, region = regions[ii, ], 
+            extend = extend[ii], main = main[ii], col = col, lty = lty, 
+            lwd = lwd, label = label, addRegions = addRegions, 
+            regionCol = regionCol, mainWithWidth = mainWithWidth, 
+            annoTrack = annoTrack, addTicks = addTicks, addPoints = addPoints, 
+            pointsMinCov = pointsMinCov, highlightMain = highlightMain, 
+            qval = qval, stat = stat, includeYlab = includeYlab, 
+            compareTrack = compareTrack, labelCols = labelCols,
+            horizLegend = horizLegend, addLines = addLines, linesMinCov = linesMinCov)
+    }
+}
+
+.plotSingleDMR2 <- function(BSseq, region = NULL, extend = 0, main = "", 
+    addRegions = NULL, annoTrack = NULL, col = NULL, lty = NULL, lwd = NULL, 
+    label = NULL, mainWithWidth = TRUE, regionCol = .alpha("orchid1", 0.2), 
+    addTicks = TRUE, addPoints = FALSE, pointsMinCov = 5, highlightMain = FALSE,
+    qval = NULL, stat = NULL, includeYlab = TRUE, compareTrack = NULL, 
+    labelCols = NULL, horizLegend = FALSE, addLines = TRUE, linesMinCov = 1) {
+    
+    if(!is.null(annoTrack) || !is.null(compareTrack)){
+      layout(matrix(seq_len(2), ncol = 1), heights = c(2, 1.5))
+    }else{
+      layout(matrix(seq_len(2), ncol = 1), heights = c(2, 0.2))
+    }
+    .dmrPlotSmoothData(BSseq = BSseq, region = region, extend = extend, 
+        addRegions = addRegions, 
+        col = col, lty = lty, lwd = lwd, label = label, 
+        regionCol = regionCol, addTicks = addTicks, 
+        addPoints = addPoints, pointsMinCov = pointsMinCov, 
+        highlightMain = highlightMain, 
+        includeYlab = includeYlab, 
+        horizLegend = horizLegend, 
+        addLines = addLines,
+        linesMinCov = linesMinCov)
+    gr <- bsseq.bsGetGr(BSseq, region, extend)
+    
+    if (!is.null(main)) {
+        if (qval && stat) {
+            qval <- round(region$qval, 4)
+            stat <- round(region$stat, 3)
+            main <- .dmrPlotTitle(gr = region, extend = extend, main = main, 
+                                  mainWithWidth = mainWithWidth, 
+                                  qval = qval, stat = stat)
+        } else if (stat) {
+            stat <- round(region$stat, 3)
+            main <- .dmrPlotTitle(gr = region, extend = extend, main = main, 
+                                  mainWithWidth = mainWithWidth, stat = stat)
+        } else if (qval) {
+            qval <- round(region$qval, 4)
+            main <- .dmrPlotTitle(gr = region, extend = extend, main = main,
+                                  mainWithWidth = mainWithWidth, qval = qval)
+        } else {
+            main <- .dmrPlotTitle(gr = region, extend = extend, main = main,
+                                  mainWithWidth = mainWithWidth)
+        }
+        mtext(side = 3, text = main, outer = FALSE, cex = 0.8, line = 0)
+    }
+    
+    if (!is.null(annoTrack)) {
+        dmrPlotAnnotations.mod(gr, annoTrack)
+    } else if (!is.null(compareTrack)) {
+        dmrPlotComparisons(gr, compareTrack, labelCols = labelCols)
+    }
+}
+
+dmrPlotAnnotations.mod <- function(gr, annoTrack) {
+    # Code adapted from bsseq package
+    
+    ## check may need to be modified
+    if (!is(annoTrack, "SimpleGRangesList"))
+        stop("'annoTrack' needs to be a 'SimpleGRangesList'")
+    plot(start(gr), 1, type = "n", xaxt = "n", yaxt = "n", bty = "n", 
+        ylim = c(0, length(annoTrack) + 0.5), xlim = c(start(gr), end(gr)), 
+        xlab = "", ylab = "")
+    
+    # add legend
+    vars <- list(Island = "Island   ", Shore = "Shore   ", Shelf = "Shelf   ", 
+                 OpenSea1 = "Open ", OpenSea2 = "Sea")
+    cols <- c("forestgreen", "goldenrod2", "dodgerblue", "blue3", "blue3")
+    for (i in seq_len(length(vars))) {
+        tmpvars <- vars
+        tmpvars[-i] <- paste("phantom('", tmpvars[-i], "')", sep = "")
+        expr <- paste(tmpvars, collapse = "*")
+        text(start(gr), 1.8, parse(text = expr), col = cols[i], adj = c(0, 1),
+             cex = 0.85)
+    }
+    
+    lapply(seq(along = annoTrack), function(ii) {
+        jj <- length(annoTrack) + 1 - ii
+        ir <- subsetByOverlaps(annoTrack[[ii]], gr)
+        start(ir) <- pmax(start(ir), start(gr))
+        end(ir) <- pmin(end(ir), end(gr))
+        
+        if (ii == 1) {
+            jj <- jj - 0.15
+        }
+        
+        if (length(ir) > 0) {
+            if (names(annoTrack)[ii] == "Exons") {
+                colourCount <- length(unique(ir$symbol))
+                # getPalette <- colorRampPalette(.alpha(brewer.pal(max(
+                #   colourCount, 
+                #   3), "Dark2"), 0.4))
+                color.pal <- brewer.pal(colourCount, "Dark2")
+                names(color.pal) <- unique(ir$symbol)
+                map <- match(ir$symbol, names(color.pal))
+                color <- rep(color.pal[1],colourCount)
+                
+                bord <- "black"
+            } else if (names(annoTrack)[ii] == "CpGs") {
+                color <- ir$type
+                colvec <- c("blue3", "dodgerblue", "goldenrod2", "forestgreen")
+                names(colvec) <- c("inter", "shelves", "shores", "islands")
+                
+                for (ucol in unique(color)){
+                  ix <- agrep(ucol, names(colvec))
+                  if (length(ix) > 1)
+                    stop("Ambiguous CpG annotation labels")
+                  color[color == ucol] <- colvec[ix]
+                }
+                bord <- color
+                
+                rect(start(ir), jj - 0.06, end(ir), jj + 0.17, col = color, 
+                     border = bord)
+            }
+            
+            if (names(annoTrack)[ii] == "Exons") {
+                lastPos <- rep(NA, length(unique(ir$symbol)) - 1)
+                used <- NULL
+                for (k in seq_len(length(unique(ir$symbol)))) {
+                  irk <- ir[ir$symbol == unique(ir$symbol)[k], ]
+                  rect(min(start(irk)), jj - 0.065, max(end(irk)), jj + 0.065,  
+                       col = .alpha("black", 
+                    0.1), border = .alpha("black", 0.1))
+                  if (!(unique(ir$symbol)[k] %in% used)) {
+                    rwidth <- end(gr) - start(gr)
+                    sg <- pmin(start(irk), end(irk))
+                    eg <- pmax(start(irk), end(irk))
+                    gwidth <- min(max(eg), end(gr)) - max(min(sg), start(gr))
+                    textPos <- max(min(sg), start(gr)) + gwidth/2
+                    jj.orig <- jj
+                    if (sum(!is.na(lastPos)) > 0) {
+                      separation <- (textPos - lastPos[k - 1])/rwidth
+                      if (abs(separation) <= 0.2 && k < 3) {
+                        jj <- jj - 0.29
+                      } else {
+                        separation <- min(abs((textPos - lastPos)/rwidth), 
+                                          na.rm = TRUE)
+                        if (abs(separation) <= 0.2) {
+                          jj <- jj - 0.29
+                        }
+                      }
+                    }
+                    lastPos[k] <- textPos
+                    text(textPos, jj - 0.375, labels = unique(irk$symbol), 
+                         cex = 0.85, 
+                      col = unique(color)[k])
+                    jj <- jj.orig
+                    used <- c(used, unique(ir$symbol)[k])
+                  }
+                  rect(sg, jj - 0.11, eg, jj + 0.12, col = unique(color)[k], 
+                       border = bord)
+                }
+            }
+            
+        }
+        mtext(names(annoTrack)[ii], side = 2, at = jj, las = 1, line = 1)
+    })
+    
+}
+```
+
+
+### DMRs
+```{r}
+### load
+trans <- read.csv("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Annotation/chr_translate.txt")
+load("/nfs/turbo/bakulski1/People/johndou/WGBS_Liver_BPA_Testosterone/05-qc_summary/rdata/all_samples_bsseq.rda")
+
+bsseq_sheep  <- chrSelectBSseq(cov_meth, seqnames = c("NC_001941.1", "NC_056054.1", "NC_056055.1", "NC_056056.1",
+                                                      "NC_056057.1", "NC_056058.1", "NC_056059.1", "NC_056060.1",
+                                                      "NC_056061.1", "NC_056062.1", "NC_056063.1", "NC_056064.1",
+                                                      "NC_056065.1", "NC_056066.1", "NC_056067.1", "NC_056068.1",
+                                                      "NC_056069.1", "NC_056070.1", "NC_056071.1", "NC_056072.1",
+                                                      "NC_056073.1", "NC_056074.1", "NC_056075.1", "NC_056076.1",
+                                                      "NC_056077.1", "NC_056078.1", "NC_056079.1", "NC_056080.1"
+))
+bsseq_sheep  <- sort(bsseq_sheep)
+
+bsseq_sheep@rowRanges <- GRanges(Rle(trans[match(seqnames(bsseq_sheep) %>% as.vector, trans$RefSeq.Accn), "Name"]), ranges(bsseq_sheep@rowRanges, use.mcols=TRUE), strand=strand(bsseq_sheep@rowRanges))
+
+
+
+regions_BPA <- readRDS("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/DMR/dmrseq_BPA.RDS")
+regions_preT <- readRDS("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/DMR/dmrseq_preT.RDS")
+regions_con <- readRDS("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/DMR/dmrseq_control.RDS")
+
+oar2 <- readRDS("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Annotation/oar3.RDS")
+oar2$CpGs <- NULL
+
+### translate chromosome labels
+trans <- rbind(trans, c("NC_082741.1","chrY"))
+  
+regions_BPA <- GRanges(Rle(trans[match(regions_BPA@seqnames %>% as.vector, trans$RefSeq.Accn), "Name"]), ranges(regions_BPA, use.mcols=TRUE), strand=strand(regions_BPA))
+regions_preT <- GRanges(Rle(trans[match(regions_preT@seqnames %>% as.vector, trans$RefSeq.Accn), "Name"]), ranges(regions_preT, use.mcols=TRUE), strand=strand(regions_preT))
+regions_con <- GRanges(Rle(trans[match(regions_con@seqnames %>% as.vector, trans$RefSeq.Accn), "Name"]), ranges(regions_con, use.mcols=TRUE), strand=strand(regions_con))
+
+oar2$Exons <- GRanges(Rle(trans[match(oar2$Exons@seqnames %>% as.vector, trans$RefSeq.Accn), "Name"]), ranges(oar2$Exons, use.mcols=TRUE), strand=strand(oar2$Exons))
+
+
+### subset top
+table(regions_BPA$pval < 1e-4)
+table(regions_preT$pval < 1e-4)
+table(regions_con$pval < 1e-4)
+
+
+regions.BPA.top <- regions_BPA[regions_BPA$pval<1e-4,]
+regions.preT.top <- regions_preT[regions_preT$pval<1e-4,]
+regions.con.top <- regions_con[regions_con$pval<1e-4,]
+
+### plot coverage
+library(ggplot2)
+cov <- getCoverage(bsseq_sheep)
+cov <- data.frame(cov)
+#rm(bsseq_sheep)
+
+cov.plot <- ggplot(cov) +
+    geom_density(aes(x=S185), bw=1) +
+    geom_density(aes(x=S910), bw=1) +
+    geom_density(aes(x=S924), bw=1) +
+    geom_density(aes(x=S179), bw=1) +
+    geom_density(aes(x=S984), bw=1) +
+    geom_density(aes(x=S908), bw=1) +
+    geom_density(aes(x=S233), bw=1) +
+    geom_density(aes(x=S132), bw=1) +
+    geom_density(aes(x=S918), bw=1) +
+    geom_density(aes(x=S48), bw=1) +
+    geom_density(aes(x=S928), bw=1) +
+    geom_density(aes(x=S63), bw=1) +
+    geom_density(aes(x=S255), bw=1) +
+    geom_density(aes(x=S131), bw=1) +
+    geom_density(aes(x=S977), bw=1) +
+    geom_density(aes(x=S201), bw=1) +
+    geom_density(aes(x=S98), bw=1) +
+    geom_density(aes(x=S902), bw=1) +
+    xlim(c(0,100)) +
+  xlab("Coverage") + ylab("") +
+  theme(axis.text = element_text(size=16), axis.title = element_text(size=20)) +
+  theme_bw()
+ggsave(cov.plot, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/coverage_plot.svg",
+       width=7, height=7)
+
+
+
+### plot DMRS
+pdf("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/DMR/dmrseq_BPA.pdf")
+  for(i in 1:length(regions.BPA.top)){
+    plotDMRs2(bsseq_sheep[,bsseq_sheep$type %in% c("Control-BPA","BPA")], regions=regions.BPA.top[i,], testCovariate="type"
+             ,annoTrack=oar2
+             )
+  }
+dev.off()
+
+pdf("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/DMR/dmrseq_preT.pdf")
+  for(i in 1:length(regions.preT.top)){
+    plotDMRs2(bsseq_sheep[,bsseq_sheep$type %in% c("Control-T","Pre-T")], regions=regions.preT.top[i,], testCovariate="type"
+             ,annoTrack=oar2
+             )
+  }
+dev.off()
+
+pdf("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/DMR/dmrseq_con.pdf")
+  for(i in 1:length(regions.con.top)){
+    plotDMRs2(bsseq_sheep[,bsseq_sheep$type %in% c("Control-T","Control-BPA")], regions=regions.con.top[i,], testCovariate="type"
+             ,annoTrack=oar2
+             )
+  }
+dev.off()
+
+
+
+bsseq_sheep$col <- ifelse(grepl('Control',bsseq_sheep$type), "deeppink1", 
+                   ifelse(bsseq_sheep$type=='BPA', "mediumblue", "#008080"))
+
+for(i in 1:length(regions.BPA.top)){
+  svg(paste0("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Plot/dmrseq_BPA",i,".svg"))
+    plotDMRs2(bsseq_sheep[,bsseq_sheep$type %in% c("Control-BPA","BPA")], regions=regions.BPA.top[i,], testCovariate="type"
+             ,annoTrack=oar2
+             )
+  dev.off()
+}
+
+
+for(i in 1:length(regions.preT.top)){
+  svg(paste0("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Plot/dmrseq_preT",i,".svg"))
+    plotDMRs2(bsseq_sheep[,bsseq_sheep$type %in% c("Control-T","Pre-T")], regions=regions.preT.top[i,], testCovariate="type"
+             ,annoTrack=oar2
+             )
+  dev.off()
+}
+
+
+### build tables
+
+# top
+anno_BPA <- findOverlaps(regions.BPA.top, oar2$Exons)
+anno_preT <- findOverlaps(regions.preT.top, oar2$Exons)
+anno_con <- findOverlaps(regions.con.top, oar2$Exons)
+
+tab.BPA <- regions.BPA.top
+tab.BPA$gene <- NA
+tab.BPA$gene[anno_BPA@from] <- oar2$Exons[anno_BPA@to,]$symbol
+
+tab.preT <- regions.preT.top
+tab.preT$gene <- NA
+tab.preT$gene[anno_preT@from] <- oar2$Exons[anno_preT@to,]$symbol
+
+tab.con <- regions.con.top
+tab.con$gene <- NA
+tab.con$gene[anno_con@from] <- oar2$Exons[anno_con@to,]$symbol
+
+tab.BPA.fmt <- tab.BPA %>% as.data.frame
+tab.BPA.fmt <- tab.BPA.fmt[,c(1,2,3,4,6,8,9,10,11,15)]
+tab.BPA.fmt$gene <- ifelse(is.na(tab.BPA.fmt$gene), "", tab.BPA.fmt$gene)
+
+tab.preT.fmt <- tab.preT %>% as.data.frame
+tab.preT.fmt <- tab.preT.fmt[,c(1,2,3,4,6,8,9,10,11,15)]
+tab.preT.fmt$gene <- ifelse(is.na(tab.preT.fmt$gene), "", tab.preT.fmt$gene)
+
+tab.con.fmt <- tab.con %>% as.data.frame
+tab.con.fmt <- tab.con.fmt[,c(1,2,3,4,6,8,9,10,11,15)]
+tab.con.fmt$gene <- ifelse(is.na(tab.con.fmt$gene), "", tab.con.fmt$gene)
+
+write.csv(tab.BPA.fmt, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/DMR/dmrseq_BPA.csv")
+write.csv(tab.preT.fmt, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/DMR/dmrseq_preT.csv")
+write.csv(tab.con.fmt, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/DMR/dmrseq_preT.csv")
+
+# full
+anno_BPA <- findOverlaps(regions_BPA, oar2$Exons)
+anno_preT <- findOverlaps(regions_preT, oar2$Exons)
+anno_con <- findOverlaps(regions_con, oar2$Exons)
+
+tab.BPA <- regions_BPA
+tab.BPA$gene <- NA
+tab.BPA$gene[anno_BPA@from] <- oar2$Exons[anno_BPA@to,]$symbol
+
+tab.preT <- regions_preT
+tab.preT$gene <- NA
+tab.preT$gene[anno_preT@from] <- oar2$Exons[anno_preT@to,]$symbol
+
+tab.con <- regions_con
+tab.con$gene <- NA
+tab.con$gene[anno_con@from] <- oar2$Exons[anno_con@to,]$symbol
+
+tab.BPA.fmt <- tab.BPA %>% as.data.frame
+tab.BPA.fmt <- tab.BPA.fmt[,c(1,2,3,4,6,8,9,10,11,15)]
+tab.BPA.fmt$gene <- ifelse(is.na(tab.BPA.fmt$gene), "", tab.BPA.fmt$gene)
+
+tab.preT.fmt <- tab.preT %>% as.data.frame
+tab.preT.fmt <- tab.preT.fmt[,c(1,2,3,4,6,8,9,10,11,15)]
+tab.preT.fmt$gene <- ifelse(is.na(tab.preT.fmt$gene), "", tab.preT.fmt$gene)
+
+tab.con.fmt <- tab.con %>% as.data.frame
+tab.con.fmt <- tab.con.fmt[,c(1,2,3,4,6,8,9,10,11,15)]
+tab.con.fmt$gene <- ifelse(is.na(tab.con.fmt$gene), "", tab.con.fmt$gene)
+
+write.csv(tab.BPA.fmt, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/DMR/dmrseq_BPA_full.csv")
+write.csv(tab.preT.fmt, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/DMR/dmrseq_preT_full.csv")
+write.csv(tab.con.fmt, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/DMR/dmrseq_con_full.csv")
+
+```
+
+
+
+
+# Data file
+```{r}
+trans <- read.csv("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Annotation/chr_translate.txt")
+load("/nfs/turbo/bakulski1/People/johndou/WGBS_Liver_BPA_Testosterone/05-qc_summary/rdata/all_samples_bsseq.rda")
+
+bsseq_sheep  <- chrSelectBSseq(cov_meth, seqnames = c("NC_001941.1", "NC_056054.1", "NC_056055.1", "NC_056056.1",
+                                                      "NC_056057.1", "NC_056058.1", "NC_056059.1", "NC_056060.1",
+                                                      "NC_056061.1", "NC_056062.1", "NC_056063.1", "NC_056064.1",
+                                                      "NC_056065.1", "NC_056066.1", "NC_056067.1", "NC_056068.1",
+                                                      "NC_056069.1", "NC_056070.1", "NC_056071.1", "NC_056072.1",
+                                                      "NC_056073.1", "NC_056074.1", "NC_056075.1", "NC_056076.1",
+                                                      "NC_056077.1", "NC_056078.1", "NC_056079.1", "NC_056080.1"
+))
+bsseq_sheep  <- sort(bsseq_sheep)
+
+bsseq_sheep@rowRanges <- GRanges(Rle(trans[match(seqnames(bsseq_sheep) %>% as.vector, trans$RefSeq.Accn), "Name"]), ranges(bsseq_sheep@rowRanges, use.mcols=TRUE), strand=strand(bsseq_sheep@rowRanges))
+
+# preT
+preT <- bsseq_sheep[,bsseq_sheep$type %in% c("Control-T","Pre-T")]
+
+cov <- getCoverage(preT)
+keepLoci.ex <- which(rowSums(cov>= 2) >= 10)
+length(keepLoci.ex)
+
+preT <- preT[keepLoci.ex,]
+
+rm(cov, keepLoci.ex)
+
+# BPA
+BPA <- bsseq_sheep[,bsseq_sheep$type %in% c("Control-BPA","BPA")]
+
+cov <- getCoverage(BPA)
+keepLoci.ex <- which(rowSums(cov>= 2) >= 8)
+length(keepLoci.ex)
+
+BPA <- BPA[keepLoci.ex,]
+
+rm(cov, keepLoci.ex, bsseq_sheep)
+
+
+
+### matrices
+info.preT <- preT@rowRanges %>% as.data.frame()
+info.BPA <- BPA@rowRanges %>% as.data.frame()
+
+mat.preT <- getMeth(preT, type="raw")
+mat.BPA <- getMeth(BPA, type="raw")
+
+rownames(mat.preT) <- paste0(info.preT$seqnames,":",info.preT$start)
+rownames(mat.BPA) <- paste0(info.BPA$seqnames,":",info.BPA$start)
+
+
+saveRDS(mat.preT, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Dataset/preT_WGBS.rds")
+saveRDS(mat.BPA, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Dataset/BPA_WGBS.rds")
+
+meta <- rbind(colData(preT), colData(BPA))
+meta <- meta[,c("sample","type")]
+write.csv(meta, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Dataset/meta.csv", row.names=F, quote=F)
+```
+
+
+# Relate to RNA Expression
+```{r}
+### load
+library(openxlsx)
+library(dplyr)
+
+BPA <- read.csv("G:/My Drive/Sheep WGBS/Tables/dmrseq_BPA_full.csv")
+preT <- read.csv("G:/My Drive/Sheep WGBS/Tables/dmrseq_preT_full.csv")
+
+RNA_BPA <- read.xlsx("G:/My Drive/Misc/RNAseq/Sheep_RNAseq/Liver_Muscle_BPA/S1_liverandmuscleB_STAR_Oar_rambouillet_v1.0_BPA_counts_sorteddres.xlsx")
+RNA_preT <- read.xlsx("G:/My Drive/Misc/RNAseq/Sheep_RNAseq/Liver_Muscle_Tst/Manuscript/S6_LiverDESeq2Results_liver_STAR_encode_Oar_rambouillet_v1.0_liver_counts_sorteddres.xlsx")
+
+
+### check how top compare to RNA
+regions.BPA.top <- BPA[BPA$pval<1e-4,]
+regions.preT.top <- preT[preT$pval<1e-4,]
+
+table(regions.BPA.top$gene != '')
+table(regions.preT.top$gene != '')
+
+match.BPA <- RNA_BPA[RNA_BPA$X1 %in% regions.BPA.top$gene,]
+match.BPA <- match.BPA[order(match.BPA$padj),]
+match.BPA
+table(match.BPA$padj<0.05)
+
+match.preT <- RNA_preT[RNA_preT$X1 %in% regions.preT.top$gene,]
+match.preT <- match.preT[order(match.preT$padj),]
+match.preT
+table(match.preT$padj<0.05)
+
+### table of DNAm regions with associated RNAseq change
+
+#BPA
+BPA_genes <- intersect(regions.BPA.top$gene, RNA_BPA$X1)
+BPAtab_DNAm <- regions.BPA.top %>% filter(gene %in% BPA_genes)
+BPAtab_RNA <- RNA_BPA %>% filter(X1 %in% BPA_genes)
+
+rownames(BPAtab_DNAm) <- BPAtab_DNAm$gene
+rownames(BPAtab_RNA) <- BPAtab_RNA$X1
+BPAtab_RNA <- BPAtab_RNA[rownames(BPAtab_DNAm),]
+
+BPAtab <- cbind(BPAtab_DNAm, BPAtab_RNA)
+BPAtab <- BPAtab[,c(-1,-12,-15,-16,-17)]
+BPAtab$beta <- round(BPAtab$beta, 2)
+BPAtab$stat <- round(BPAtab$stat, 2)
+BPAtab$pval <- signif(BPAtab$pval, 2)
+BPAtab$qval <- round(BPAtab$qval, 2)
+BPAtab$baseMean <- round(BPAtab$baseMean, 2)
+BPAtab$log2FoldChange <- round(BPAtab$log2FoldChange, 2)
+BPAtab$padj <- signif(BPAtab$padj, 2)
+BPAtab <- BPAtab[,c(10, 1:9,11:13)]
+write.csv(BPAtab, file="G:/My Drive/Sheep WGBS/Tables/BPA_DNAm_RNA.csv")
+
+#preT
+preT_genes <- intersect(regions.preT.top$gene, RNA_preT$X1)
+preTtab_DNAm <- regions.preT.top %>% filter(gene %in% preT_genes)
+preTtab_RNA <- RNA_preT %>% filter(X1 %in% preT_genes)
+
+rownames(preTtab_DNAm) <- preTtab_DNAm$gene
+rownames(preTtab_RNA) <- preTtab_RNA$X1
+preTtab_RNA <- preTtab_RNA[rownames(preTtab_DNAm),]
+
+preTtab <- cbind(preTtab_DNAm, preTtab_RNA)
+preTtab <- preTtab[,c(-1,-12,-15,-16,-17)]
+preTtab$beta <- round(preTtab$beta, 2)
+preTtab$stat <- round(preTtab$stat, 2)
+preTtab$pval <- signif(preTtab$pval, 2)
+preTtab$qval <- round(preTtab$qval, 2)
+preTtab$baseMean <- round(preTtab$baseMean, 2)
+preTtab$log2FoldChange <- round(preTtab$log2FoldChange, 2)
+preTtab$padj <- signif(preTtab$padj, 2)
+preTtab <- preTtab[,c(10, 1:9,11:13)]
+write.csv(preTtab, file="G:/My Drive/Sheep WGBS/Tables/preT_DNAm_RNA.csv")
+
+```
+
+# Get values for DMRs
+```{r}
+# load
+trans <- read.csv("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/Annotation/chr_translate.txt")
+load("/nfs/turbo/bakulski1/People/johndou/WGBS_Liver_BPA_Testosterone/05-qc_summary/rdata/all_samples_bsseq.rda")
+
+bsseq_sheep  <- chrSelectBSseq(cov_meth, seqnames = c("NC_001941.1", "NC_056054.1", "NC_056055.1", "NC_056056.1",
+                                                      "NC_056057.1", "NC_056058.1", "NC_056059.1", "NC_056060.1",
+                                                      "NC_056061.1", "NC_056062.1", "NC_056063.1", "NC_056064.1",
+                                                      "NC_056065.1", "NC_056066.1", "NC_056067.1", "NC_056068.1",
+                                                      "NC_056069.1", "NC_056070.1", "NC_056071.1", "NC_056072.1",
+                                                      "NC_056073.1", "NC_056074.1", "NC_056075.1", "NC_056076.1",
+                                                      "NC_056077.1", "NC_056078.1", "NC_056079.1", "NC_056080.1"
+))
+bsseq_sheep  <- sort(bsseq_sheep)
+
+# bsseq_sheep@rowRanges <- GRanges(Rle(trans[match(seqnames(bsseq_sheep) %>% as.vector, trans$RefSeq.Accn), "Name"]), ranges(bsseq_sheep@rowRanges, use.mcols=TRUE), strand=strand(bsseq_sheep@rowRanges))
+
+regions_BPA <- readRDS("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/DMR/dmrseq_BPA.RDS")
+regions_preT <- readRDS("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/DMR/dmrseq_preT.RDS")
+regions_con <- readRDS("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/DMR/dmrseq_control.RDS")
+
+tab.BPA.fmt <- read.csv("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/DMR/dmrseq_BPA_full.csv") 
+tab.preT.fmt <- read.csv("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/DMR/dmrseq_preT_full.csv")
+tab.con.fmt <- read.csv("/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/DMR/dmrseq_con_full.csv")
+
+# raw mean diff
+
+### preT
+bs_sheep <- bsseq_sheep[,bsseq_sheep$type %in% c("Control-T","Pre-T")]
+
+cov <- getCoverage(bs_sheep)
+keepLoci.ex <- which(rowSums(cov>= 10) >= 10)
+length(keepLoci.ex)
+
+bs_sheep <- bs_sheep[keepLoci.ex,]
+rm(cov, keepLoci.ex)
+
+bs_sheep$type <- factor(bs_sheep$type, levels=c("Control-T","Pre-T"))
+rawDiff <- meanDiff(bs_sheep, dmrs=regions_preT, testCovariate="type")
+tab.preT.fmt$meanDiff <- rawDiff
+
+per_samp_region_preT <- getMeth(bs_sheep, regions=regions_preT, type='raw', what='perRegion')
+
+### BPA
+bs_sheep <- bsseq_sheep[,bsseq_sheep$type %in% c("Control-BPA","BPA")]
+
+cov <- getCoverage(bs_sheep)
+keepLoci.ex <- which(rowSums(cov>= 10) >= 8)
+length(keepLoci.ex)
+
+bs_sheep <- bs_sheep[keepLoci.ex,]
+rm(cov, keepLoci.ex)
+
+bs_sheep$type <- factor(bs_sheep$type, levels=c("Control-BPA","BPA"))
+rawDiff <- meanDiff(bs_sheep, dmrs=regions_BPA, testCovariate="type")
+tab.BPA.fmt$meanDiff <- rawDiff
+
+per_samp_region_BPA <- getMeth(bs_sheep, regions=regions_BPA, type='raw', what='perRegion')
+
+### con
+bs_sheep <- bsseq_sheep[,bsseq_sheep$type %in% c("Control-BPA","Control-T")]
+
+cov <- getCoverage(bs_sheep)
+keepLoci.ex <- which(rowSums(cov>= 10) >= 9)
+length(keepLoci.ex)
+
+bs_sheep <- bs_sheep[keepLoci.ex,]
+rm(cov, keepLoci.ex, bsseq_sheep)
+
+bs_sheep$type <- factor(bs_sheep$type, levels=c("Control-BPA","Control-T"))
+rawDiff <- meanDiff(bs_sheep, dmrs=regions_con, testCovariate="type")
+tab.con.fmt$meanDiff <- rawDiff
+
+### further formatting
+
+preT.persamp <- cbind(tab.preT.fmt, per_samp_region_preT)
+write.csv(preT.persamp, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/DMR/preT_sample_mean_DMRs.csv", row.names=F, quote=F) 
+
+BPA.persamp <- cbind(tab.BPA.fmt, per_samp_region_BPA)
+write.csv(BPA.persamp, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/DMR/BPA_sample_mean_DMRs.csv", row.names=F, quote=F) 
+
+# tab.BPA.fmt <- tab.BPA.fmt[,-c(1,7)]
+# tab.preT.fmt <- tab.preT.fmt[,-c(1,7)]
+# tab.con.fmt <- tab.con.fmt[,-c(1,7)]
+# 
+# colnames(tab.BPA.fmt) <- c('chr','start','end','width','nCpG','stat','pval','qval','gene','meanDiff')
+# colnames(tab.preT.fmt) <- c('chr','start','end','width','nCpG','stat','pval','qval','gene','meanDiff')
+# colnames(tab.con.fmt) <- c('chr','start','end','width','nCpG','stat','pval','qval','gene','meanDiff')
+# 
+# write.csv(tab.preT.fmt, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/DMR/preT_sample_mean_DMRs.csv", row.names=F, quote=F) 
+# write.csv(tab.BPA.fmt, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/DMR/BPA_sample_mean_DMRs.csv", row.names=F, quote=F)
+# write.csv(tab.con.fmt, file="/nfs/turbo/bakulski1/People/johndou/Sheep WGBS/DMR/control_sample_mean_DMRs.csv", row.names=F, quote=F)
+
+```
+```{r}
+library(grid)
+library(gridExtra)
+
+#local comp editing of file
+preT.sampvals <- read.csv("G:/My Drive/Sheep WGBS/Data/preT_sample_mean_DMRs.csv")
+BPA.sampvals <- read.csv("G:/My Drive/Sheep WGBS/Data/BPA_sample_mean_DMRs.csv")
+
+write.csv(preT.sampvals[preT.sampvals$pval<1e-4,], file="G:/My Drive/Sheep WGBS/Data/preT_sample_mean_DMRs.csv")
+write.csv(BPA.sampvals[BPA.sampvals$pval<1e-4,], file="G:/My Drive/Sheep WGBS/Data/BPA_sample_mean_DMRs.csv")
+
+preT <- read.csv("C:/Users/JOHN/University of Michigan Dropbox/John Dou/Sheep Liver WBGS/Supplemental Table 1 prenatal testosterone differentially methylated regions.csv")
+
+BPA <- read.csv("C:/Users/JOHN/University of Michigan Dropbox/John Dou/Sheep Liver WBGS/Supplemental Table 3 BPA differentially methylated regions.csv")
+
+maxrow = 35   
+npages = ceiling(nrow(preT)/maxrow)
+
+df <- preT[1:1000,]
+
+pdf("C:/Users/JOHN/University of Michigan Dropbox/John Dou/Sheep Liver WBGS/Supplemental Table 1 prenatal testosterone differentially methylated regions.pdf", height = 11, width = 8.5)  
+    idx = seq(1, maxrow)  
+    grid.table(df[idx,],rows = NULL)  
+    for(i in 2:npages){
+      grid.newpage();
+      if(i*maxrow <= nrow(df)){
+      idx = seq(1+((i-1)*maxrow), i * maxrow)
+    }
+    else{
+      idx = seq(1+((i-1)*maxrow), nrow(df))
+    }
+    grid.table(df[idx, ],rows = NULL)
+    }
+dev.off()
+```
+
+
+#Pathway Analysis
+```{r}
+### load
+library(openxlsx)
+library(dplyr)
+
+BPA <- read.csv("G:/My Drive/Sheep WGBS/Tables/dmrseq_BPA_full.csv")
+preT <- read.csv("G:/My Drive/Sheep WGBS/Tables/dmrseq_preT_full.csv")
+con <- read.csv("G:/My Drive/Sheep WGBS/Tables/dmrseq_con_full.csv")
+
+ortho <- read.table("G:/My Drive/Misc/RNAseq/Sheep_RNAseq/orthologs.txt",sep="\t", header=T, stringsAsFactors = F)
+
+table(BPA$gene %in% ortho$Sheep.gene.name)
+
+### check how top compare to RNA
+regions.con.top <- con[con$pval<0.001,]
+
+regions.BPA.top <- BPA[BPA$pval<0.001,]
+regions.preT.top <- preT[preT$pval<0.001,]
+
+### GO
+library(gprofiler2)
+
+BPA_genes <- regions.BPA.top$gene[regions.BPA.top$gene != '']
+length(BPA_genes) #258
+BPA_GO <- gost(query = BPA_genes, organism='oarambouillet',
+               ordered_query = F, significant = F, correction_method = "gSCS",
+               sources="GO:BP")
+BPA_GO_top <- BPA_GO$result
+BPA_GO_top <- BPA_GO_top[BPA_GO_top$p_value<0.1, c('term_name','p_value','term_size','query_size','intersection_size')]
+BPA_GO_top
+write.csv(BPA_GO_top, file="G:/My Drive/Sheep WGBS/Tables/BPA_ontology_gSCS.csv")
+
+
+preT_genes <- regions.preT.top$gene[regions.preT.top$gene != '']
+length(preT_genes) #157
+preT_GO <- gost(query = preT_genes, organism='oarambouillet',
+               ordered_query = F, significant = F, correction_method = "fdr",
+               sources="GO:BP")
+preT_GO_top <- preT_GO$result
+preT_GO_top <- preT_GO_top[preT_GO_top$p_value<0.1, c('term_name','p_value','term_size','query_size','intersection_size')]
+preT_GO_top
+write.csv(preT_GO_top, file="G:/My Drive/Sheep WGBS/Tables/preT_ontology_gSCS.csv")
+
+
+
+# control
+con_genes <- regions.con.top$gene[regions.con.top$gene != '']
+con_GO <- gost(query = con_genes, organism='oarambouillet',
+               ordered_query = F, significant = F, correction_method = "gSCS",
+               sources="GO:BP")
+con_GO_top <- con_GO$result
+con_GO_top <- con_GO_top[con_GO_top$p_value<0.1, c('term_name','p_value','term_size','query_size','intersection_size')]
+con_GO_top
+write.csv(con_GO_top[con_GO_top$p_value<0.05,], file="G:/My Drive/Sheep WGBS/Tables/con_ontology_1e-2.csv")
+
+write.csv(con_GO_top[con_GO_top$p_value<0.05,], file="G:/My Drive/Sheep WGBS/Tables/con_ontology_1e-3.csv")
+
+```
+
+
+# Figures
+```{r}
+library(dplyr)
+library(ggplot2)
+
+preT_GO <- read.csv("G:/My Drive/Sheep WGBS/Tables/preT_ontology_1e-3.csv")
+bpa_GO <- read.csv("G:/My Drive/Sheep WGBS/Tables/BPA_ontology_1e-3.csv")
+
+BPA_dmr <- read.csv("G:/My Drive/Sheep WGBS/Tables/dmrseq_BPA_full.csv")
+preT_dmr <- read.csv("G:/My Drive/Sheep WGBS/Tables/dmrseq_preT_full.csv")
+
+#10e-4 cutoff
+BPA_dmr_e4 <- BPA_dmr %>% filter(pval < 0.0001)
+preT_dmr_e4 <- preT_dmr %>% filter(pval < 0.0001)
+```
+
+## PCA
+```{r}
+PC_con <- read.csv("G:/My Drive/Sheep WGBS/Data/control_PCA.csv")
+PC_BPA <- read.csv("G:/My Drive/Sheep WGBS/Data/BPA_PCA.csv")
+PC_preT <- read.csv("G:/My Drive/Sheep WGBS/Data/preT_PCA.csv")
+
+meta <- read.csv("G:/My Drive/Sheep WGBS/Data/meta.csv")
+PC_con <- merge(PC_con, meta, by.x='X', by.y='sample')
+PC_BPA <- merge(PC_BPA, meta, by.x='X', by.y='sample')
+PC_preT <- merge(PC_preT, meta, by.x='X', by.y='sample')
+
+
+ggplot(PC_BPA, aes(x=PC1, y=PC2, col=type)) +
+  geom_point(size=4) +
+  theme_bw()
+
+ggplot(PC_preT, aes(x=PC1, y=PC2, col=type)) +
+  geom_point(size=4) +
+  theme_bw()
+
+ggplot(PC_con, aes(x=PC1, y=PC2, col=type)) +
+  geom_point(size=4) +
+  theme_bw()
+```
+
+## Bar plot hyper/hypo DMRs
+```{r}
+# count hyper/hypomethylated regions
+BPA_dmr_e4$hypo <- ifelse(BPA_dmr_e4$beta < 0, "hypomethylated", "hypermethylated") %>%
+  factor(levels=c("hypomethylated","hypermethylated"))
+BPA_count <- BPA_dmr_e4 %>% group_by(hypo) %>% summarize(N=n(), gene=sum(gene!=""))
+BPA_count$treat <- 'BPA'
+
+preT_dmr_e4$hypo <- ifelse(preT_dmr_e4$beta < 0, "hypomethylated", "hypermethylated") %>%
+  factor(levels=c("hypomethylated","hypermethylated"))
+preT_count <- preT_dmr_e4 %>% group_by(hypo) %>% summarize(N=n(), gene=sum(gene!=""))
+preT_count$treat <- 'prenatal-T'
+
+# construct object for ggplot 
+hyp_counts <- rbind(BPA_count, preT_count)
+hyp_counts$treat <- factor(hyp_counts$treat, levels=c("prenatal-T","BPA"))
+
+hyp_counts_gene <- hyp_counts
+hyp_counts_gene$greg <- "Yes"
+hyp_counts_gene$value = hyp_counts_gene$gene
+
+hyp_counts_nogene <- hyp_counts
+hyp_counts_nogene$greg <- "No"
+hyp_counts_nogene$value = hyp_counts_gene$N - hyp_counts_gene$gene
+
+hyp_counts <- rbind(hyp_counts_gene, hyp_counts_nogene)
+
+hyp_counts$color <- ifelse(hyp_counts$treat=='BPA' & hyp_counts$greg=="Yes", "#0000CD",
+                    ifelse(hyp_counts$treat=='prenatal-T' & hyp_counts$greg=="Yes", "#008080", 
+                           "grey80"))
+
+# bar plot
+hyp_plot <- ggplot(hyp_counts, aes(x=hypo, y=value, fill=I(color))) +
+  geom_bar(stat="identity", position=position_stack(reverse=T)) +
+  geom_text(aes(label=value), position=position_stack(vjust=0.5, reverse=T), size=8) + 
+  theme_classic() +  ylab("") + xlab("") +
+  facet_grid(~treat) +
+  theme(axis.text.x = element_text(size=14),
+        axis.text.y = element_blank(),
+        axis.line.y = element_blank(),
+        axis.ticks = element_blank(),
+        strip.text = element_text(size=20),
+        legend.text = element_text(size=15),
+        legend.title = element_text(size=15),
+        legend.position = "top") + 
+  guides(fill=guide_legend(title="Within an Annotated Gene Region"))
+
+ggsave(hyp_plot, width=7, height=4,
+       file="G:/My Drive/Sheep WGBS/Sheep_Liver_WBGS/Figure_Files/hyper_hypo_DMR_bar_plot.svg")
+```
+
+## heatmap DMRs
+```{r}
+library("pheatmap")
+library(grid)
+
+meta <- read.csv("G:/My Drive/Sheep WGBS/Data/meta.csv")
+preT_val <- read.csv("G:/My Drive/Sheep WGBS/Data/preT_sample_mean_DMRs.csv")
+BPA_val <- read.csv("G:/My Drive/Sheep WGBS/Data/BPA_sample_mean_DMRs.csv")
+
+# set up nice looking names for plots
+meta$name <- paste0(meta$type, " ", gsub('S','',meta$sample))
+
+# preT
+preT_dat <- preT_val[,c(12:21)]
+colnames(preT_dat) <- meta[match(colnames(preT_dat),meta$sample), 'name']
+preT_heatmap <- pheatmap(preT_dat,
+                         show_rownames=F)
+
+svg("G:/My Drive/Sheep WGBS/Sheep_Liver_WBGS/Figure_Files/preT_DMR_heatmap.svg", width=7, height=4)
+  grid.draw(preT_heatmap$gtable)
+dev.off()
+
+# BPA
+BPA_dat <- BPA_val[,c(12:19)]
+colnames(BPA_dat) <- meta[match(colnames(BPA_dat),meta$sample), 'name']
+BPA_heatmap <- pheatmap(BPA_dat,
+                         show_rownames=F)
+
+svg("G:/My Drive/Sheep WGBS/Sheep_Liver_WBGS/Figure_Files/BPA_DMR_heatmap.svg", width=7, height=4)
+  grid.draw(BPA_heatmap$gtable)
+dev.off()
+```
+
+## Pathways
+```{r}
+library(ggplot2)
+
+preT_GO <- read.csv("G:/My Drive/Sheep WGBS/Tables/preT_ontology_gSCS.csv")
+bpa_GO <- read.csv("G:/My Drive/Sheep WGBS/Tables/BPA_ontology_gSCS.csv")
+
+bpa_GO$nlogp <- -log(bpa_GO$p_value, 10)
+path.bpa <- ggplot(bpa_GO, 
+                    aes(y=nlogp, x=factor(term_name, level=unique(term_name) %>% rev()), size=intersection_size)) +
+  geom_point() + coord_flip() + theme_bw() +
+  ylim(c(0,4)) +  xlab("") + ylab('-Log10 P-Value') + guides(size=guide_legend(title="Number of Genes\nOverlapping in Pathway"))
+
+
+preT_GO$nlogp <- -log(preT_GO$p_value, 10)
+path.preT <- ggplot(preT_GO, aes(y=nlogp, x=factor(term_name, level=unique(term_name) %>% rev()), size=intersection_size)) +
+  geom_point() + coord_flip() + theme_bw() + ylim(c(0,4)) +
+  xlab("") + ylab('-Log10 P-Value') + guides(size=guide_legend(title="Number of Genes\nOverlapping in Pathway"))
+
+con_GO$nlogp <- -log(con_GO$p_value, 10)
+path.con <- ggplot(con_GO, aes(y=nlogp, x=factor(term_name, level=unique(term_name) %>% rev()), size=intersection_size)) +
+  geom_point() + coord_flip() + theme_bw() + ylim(c(0,4)) +
+  xlab("") + ylab('-Log10 P-Value') + guides(size=guide_legend(title="Number of Genes\nOverlapping in Pathway"))
+
+ggsave(path.bpa, file="G:/My Drive/Sheep WGBS/Plots/bpa_pathway.svg", height=5, width=6)
+ggsave(path.preT, file="G:/My Drive/Sheep WGBS/Plots/preT_pathway.svg", height=5, width=8)
+```
+
+
+# Overlap
+
+```{r}
+# DMR gene overlap
+
+## 10e-4 cutoff
+BPA_dmr_e4 <- BPA_dmr %>% filter(pval < 0.0001)
+preT_dmr_e4 <- preT_dmr %>% filter(pval < 0.0001)
+
+intersect(BPA_dmr_e4$gene, preT_dmr_e4$gene)
+
+(BPA_dmr_e4$gene != "") %>% sum
+(preT_dmr_e4$gene != "") %>% sum
+
+##10e-3 cutoff
+BPA_dmr_e3 <- BPA_dmr %>% filter(pval < 0.001)
+preT_dmr_e3 <- preT_dmr %>% filter(pval < 0.001)
+
+intersect(BPA_dmr_e3$gene, preT_dmr_e3$gene)
+
+(BPA_dmr_e4$gene != "") %>% sum
+(preT_dmr_e4$gene != "") %>% sum
+
+
+#GO term overlap
+intersect(preT_GO$term_name, bpa_GO$term_name)
+
+bpa_GO[grepl('actin',bpa_GO$term_name),]
+preT_GO[grepl('actin',preT_GO$term_name),]
+```
+
+## Overlap with RNA data
+```{r}
+library(dplyr)
+
+path.dat <- 'G:/My Drive/Sheep WGBS/Data'
+path.res <- 'C:/Users/ajax4/University of Michigan Dropbox/John Dou/Sheep Liver WBGS/Figure_Files/'
+
+meth.preT <- read.csv(file.path(path.dat,'preT_sample_mean_DMRs.csv'))
+meth.BPA <- read.csv(file.path(path.dat,'BPA_sample_mean_DMRs.csv'))
+
+RNA.preT <- read.csv(file.path(path.dat,'prenatal_T_liver_muscle_normalized_counts.csv'))
+RNA.BPA <- read.csv(file.path(path.dat,'BPA_liver_muscle_normalized_counts.csv'))
+
+RNA.preT$Geneid <- gsub(' ','',RNA.preT$Geneid)
+RNA.BPA$Geneid <- gsub(' ','',RNA.BPA$Geneid)
+
+samples.df <- read.csv(file.path(path.dat,"meta.csv"))
+samples.df$control <- grepl('Control',samples.df$type)
+
+# meth.preT.top <- meth.preT %>% filter(pval < 1e-4 & gene != '')
+# table(meth.preT.top$gene %in% RNA.preT$Geneid)
+# 
+# meth.BPA.top <- meth.BPA %>% filter(pval < 1e-4 & gene != '')
+# table(meth.BPA.top$gene %in% RNA.BPA$Geneid)
+
+# harmonize
+RNA.preT <- RNA.preT[,!grepl('M',colnames(RNA.preT))]
+colnames(RNA.preT)[-1] <- gsub('C|T','',colnames(RNA.preT)[-1])
+colnames(RNA.preT)[-1] <- gsub('L','S',colnames(RNA.preT)[-1])
+
+RNA.BPA <- RNA.BPA[,!grepl('Muscle',colnames(RNA.BPA))]
+colnames(RNA.BPA)[-1] <- gsub('Liver','S',colnames(RNA.BPA)[-1])
+
+table(RNA.preT$Geneid %in% meth.preT$gene)
+
+# only those with gene labels
+meth.preT.lim <- meth.preT %>% filter(gene != "" & pval<0.01)
+meth.preT.lim %>% group_by(gene) %>% filter(pval == min(pval))
+meth.BPA.lim <- meth.BPA %>% filter(gene != "" & pval<0.01)
+meth.BPA.lim %>% group_by(gene) %>% filter(pval == min(pval))
+
+#match up
+genes.preT <- intersect(meth.preT.lim$gene, RNA.preT$Geneid)
+RNA.preT.lim <- RNA.preT[match(genes.preT, RNA.preT$Geneid),]
+meth.preT.lim <- meth.preT.lim[match(genes.preT, meth.preT.lim$gene),]
+
+genes.BPA <- intersect(meth.BPA.lim$gene, RNA.BPA$Geneid)
+RNA.BPA.lim <- RNA.BPA[match(genes.BPA, RNA.BPA$Geneid),]
+meth.BPA.lim <- meth.BPA.lim[match(genes.BPA, meth.BPA.lim$gene),]
+
+#cut off everything but meth/expression
+rownames(RNA.preT.lim) <- RNA.preT.lim$Geneid
+RNA.preT.lim <- RNA.preT.lim[,-1]
+rownames(RNA.BPA.lim) <- RNA.BPA.lim$Geneid
+RNA.BPA.lim <- RNA.BPA.lim[,-1]
+
+rownames(meth.preT.lim) <- meth.preT.lim$gene
+meth.preT.lim <- meth.preT.lim[,-c(1:12)]
+rownames(meth.BPA.lim) <- meth.BPA.lim$gene
+meth.BPA.lim <- meth.BPA.lim[,-c(1:12)]
+
+#match samples
+colnames(RNA.preT.lim) <- gsub('(.{1})0','\\1', colnames(RNA.preT.lim))
+colnames(RNA.preT.lim) <- gsub('(.{1})0','\\1', colnames(RNA.preT.lim))
+
+samps.preT <- intersect(colnames(meth.preT.lim), colnames(RNA.preT.lim))
+meth.preT.lim <- meth.preT.lim[,samps.preT]
+RNA.preT.lim <- RNA.preT.lim[,samps.preT]
+
+samps.BPA <- intersect(colnames(meth.BPA.lim), colnames(RNA.BPA.lim))
+meth.BPA.lim <- meth.BPA.lim[,samps.BPA]
+RNA.BPA.lim <- RNA.BPA.lim[,samps.BPA]
+
+cor(as.numeric(meth.preT.lim[1,]), as.numeric(RNA.preT.lim[1,]))
+
+#cor tests
+cor.preT <- data.frame(genes= genes.preT,
+                       cor=NA,
+                       cor.p=NA)
+rownames(cor.preT) <- genes.preT
+controls <- samps.preT[samples.df[match(samps.preT, samples.df$sample),'control']]
+
+for(gene in genes.preT){
+  print(gene)
+  all.test <- cor.test(as.numeric(meth.preT.lim[gene,]), as.numeric(RNA.preT.lim[gene,]))
+  cor.preT[gene,'cor'] <- all.test$estimate
+  cor.preT[gene,'cor.p'] <- all.test$p.value
+  
+  # con.test <- cor.test(as.numeric(meth.preT.lim[gene,controls]), as.numeric(RNA.preT.lim[gene,controls]))
+  # cor.preT[gene,'cor.con'] <- con.test$estimate
+  # cor.preT[gene,'cor.con.p'] <- con.test$p.value
+}
+
+
+cor.BPA <- data.frame(genes= genes.BPA,
+                      cor=NA,
+                      cor.p=NA)
+rownames(cor.BPA) <- genes.BPA
+controls <- samps.BPA[samples.df[match(samps.BPA, samples.df$sample),'control']]
+
+for(gene in genes.BPA){
+  print(gene)
+  all.test <- cor.test(as.numeric(meth.BPA.lim[gene,]), as.numeric(RNA.BPA.lim[gene,]))
+  cor.BPA[gene,'cor'] <- all.test$estimate
+  cor.BPA[gene,'cor.p'] <- all.test$p.value
+  
+  # con.test <- cor.test(as.numeric(meth.BPA.lim[gene,controls]), as.numeric(RNA.BPA.lim[gene,controls]))
+  # cor.BPA[gene,'cor.con'] <- con.test$estimate
+  # cor.BPA[gene,'cor.con.p'] <- con.test$p.value
+}
+
+cor.preT <- cor.preT[!is.na(cor.preT$cor),]
+cor.BPA <- cor.BPA[!is.na(cor.BPA$cor),]
+
+cor.preT <- cor.preT[order(cor.preT$cor.p),]
+cor.BPA <- cor.BPA[order(cor.BPA$cor.p),]
+
+
+write.csv(cor.preT, file=file.path(path.res,"DNAm_expression_corr_preT.csv"), row.names=F)
+write.csv(cor.BPA, file=file.path(path.res,"DNAm_expression_corr_BPA.csv"), row.names=F)
+
+table(cor.preT$cor.p<0.01, exclude=NULL)
+
+table(cor.BPA$cor.p<0.01, exclude=NULL)
+
+
+# plotting
+samples.df$type <- case_when(
+  samples.df$type == 'BPA' ~ 'Treated-BPA',
+  samples.df$type == 'Pre-T' ~ 'Treated-PreT',
+  .default = samples.df$type
+)
+plot_gene <- function(gene, samps, DNAm, RNA){
+  df <- data.frame(samp=samps,
+                   type=samples.df[match(samps, samples.df$sample),'type'],
+                   DNAm=as.numeric(DNAm[gene,]),
+                   RNA=as.numeric(RNA[gene,]))
+  
+  ggplot(df, aes(x=DNAm, y=RNA, col=type)) +
+    geom_point(size=4) +
+    theme_bw() +
+    geom_smooth(method='lm', se=F) +
+    geom_smooth(method='lm', se=F, color='black',data=df, aes(x=DNAm, y=RNA,col=NULL)) +
+    ggtitle(gene)
+
+}
+
+# plot_gene('FBXL17', samps.preT, meth.preT.lim, RNA.preT.lim)
+# plot_gene('GPRASP1', samps.preT, meth.preT.lim, RNA.preT.lim)
+# 
+# cor.preT[!is.na(cor.preT$cor.all) & !is.na(cor.preT$cor.con) & cor.preT$cor.all.p<0.05 & cor.preT$cor.con.p<0.05,]
+# plot_gene('TMEM108', samps.preT, meth.preT.lim, RNA.preT.lim)
+# plot_gene('TECTA', samps.preT, meth.preT.lim, RNA.preT.lim)
+# plot_gene('DNAH9', samps.preT, meth.preT.lim, RNA.preT.lim)
+# plot_gene('LOC105609869', samps.preT, meth.preT.lim, RNA.preT.lim)
+# 
+# 
+# head(cor.BPA[cor.BPA$cor.con.p<0.05,])
+# head(cor.BPA[cor.BPA$cor.all.p<0.05,])
+# head(cor.BPA[cor.BPA$cor.all.p<0.05 & cor.BPA$cor.con.p<0.05,])
+# plot_gene('GSTA1-1', samps.BPA, meth.BPA.lim, RNA.BPA.lim)
+# plot_gene('MYO18B', samps.BPA, meth.BPA.lim, RNA.BPA.lim)
+# 
+# 
+# cor.BPA[!is.na(cor.BPA$cor.all) & !is.na(cor.BPA$cor.con) & cor.BPA$cor.all.p<0.05 & cor.BPA$cor.con.p<0.05,]
+# plot_gene('GPM6A', samps.BPA, meth.BPA.lim, RNA.BPA.lim)
+# plot_gene('OSTF1', samps.BPA, meth.BPA.lim, RNA.BPA.lim)
+# plot_gene('INHBB', samps.BPA, meth.BPA.lim, RNA.BPA.lim)
+# plot_gene('SMG6', samps.BPA, meth.BPA.lim, RNA.BPA.lim)
+# plot_gene('HIPK2', samps.BPA, meth.BPA.lim, RNA.BPA.lim)
+# plot_gene('WBP2', samps.BPA, meth.BPA.lim, RNA.BPA.lim)
+```
